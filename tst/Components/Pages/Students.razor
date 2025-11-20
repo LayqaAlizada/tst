@@ -1,0 +1,304 @@
+﻿@page "/students"
+@using tst.Models
+@using tst.Services
+@inject StudentService studentService
+@rendermode InteractiveServer
+
+<h3 class="mb-4">Manage Students</h3>
+
+<!-- Action Buttons -->
+<div class="d-flex justify-content-between align-items-center mb-4">
+    <div>
+        <button class="btn btn-success" @onclick="ShowAddModal">
+            <i class="oi oi-plus"></i> Add New
+        </button>
+
+        <button class="btn btn-outline-secondary ms-2" @onclick="RefreshData">
+            <i class="oi oi-reload"></i> Refresh
+        </button>
+    </div>
+
+    <div class="d-flex align-items-center">
+        <input type="text" class="form-control me-2"
+               placeholder="Search..."
+               @bind="searchTerm" @oninput="OnSearch"
+               style="width: 250px;" />
+    </div>
+</div>
+
+<!-- Data Table -->
+<div class="card shadow">
+    <div class="card-body">
+        @if (students == null)
+        {
+            <div class="text-center py-4">
+                <div class="spinner-border text-primary" role="status"></div>
+            </div>
+        }
+        else if (!students.Any())
+        {
+            <div class="text-center py-4">
+                <p>No students found.</p>
+            </div>
+        }
+        else
+        {
+            <table class="table table-striped align-middle">
+                <thead class="table-light">
+                    <tr>
+                        <th>ID</th>
+                        <th>Name</th>
+                        <th>Description</th>
+                        <th>Actions</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var std in students)
+                    {
+                        <tr>
+                            <td>@std.Id</td>
+                            <td>@std.Name</td>
+                            <td>@std.Description</td>
+                            <td>
+                                <button class="btn btn-sm btn-outline-primary me-2"
+                                        @onclick="async () => await EditStudent(std.Id)">
+                                    <i class="oi oi-pencil"></i> Edit
+                                </button>
+
+                                <button class="btn btn-sm btn-outline-danger"
+                                        @onclick="() => ShowDeleteModal(std)">
+                                    <i class="oi oi-trash"></i> Delete
+                                </button>
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        }
+    </div>
+</div>
+
+<!-- Add/Edit Modal -->
+@if (showModal && currentStudent != null)
+{
+    <div class="modal fade show d-block" style="background-color: rgba(0,0,0,0.5);" tabindex="-1">
+        <div class="modal-dialog modal-dialog-centered">
+            <div class="modal-content rounded-3 shadow">
+                <div class="modal-header">
+                    <h5 class="modal-title">@modalTitle</h5>
+                    <button type="button" class="btn-close" @onclick="CloseModal"></button>
+                </div>
+
+                <div class="modal-body">
+                    <EditForm Model="@currentStudent" OnValidSubmit="SaveStudent">
+                        <DataAnnotationsValidator />
+                        <ValidationSummary />
+
+                        <div class="mb-3">
+                            <label class="form-label">Name</label>
+                            <InputText class="form-control" @bind-Value="currentStudent.Name" />
+                        </div>
+
+                        <div class="mb-3">
+                            <label class="form-label">Description</label>
+                            <InputTextArea class="form-control" rows="3"
+                                           @bind-Value="currentStudent.Description" />
+                        </div>
+
+                        <div class="text-end">
+                            <button type="submit" class="btn btn-primary me-2">Save</button>
+                            <button type="button" class="btn btn-secondary" @onclick="CloseModal">
+                                Cancel
+                            </button>
+                        </div>
+
+                    </EditForm>
+                </div>
+            </div>
+        </div>
+    </div>
+}
+
+<!-- Delete Confirmation Modal -->
+@if (showDeleteModal)
+{
+    <div class="modal show d-block" tabindex="-1" style="background-color: rgba(0,0,0,0.5)">
+        <div class="modal-dialog">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h5 class="modal-title text-danger">Confirm Delete</h5>
+                    <button type="button" class="btn-close" @onclick="CloseDeleteModal"></button>
+                </div>
+
+                <div class="modal-body">
+                    <p>
+                        Are you sure you want to delete
+                        <strong>@studentToDelete?.Name</strong>?
+                    </p>
+                </div>
+
+                <div class="modal-footer">
+                    <button class="btn btn-secondary" @onclick="CloseDeleteModal">Cancel</button>
+                    <button class="btn btn-danger" @onclick="ConfirmDelete">Delete</button>
+                </div>
+            </div>
+        </div>
+    </div>
+}
+
+<!-- Toast -->
+@if (showToast)
+{
+    <div class="position-fixed bottom-0 end-0 p-3" style="z-index: 11">
+        <div class="toast show" role="alert">
+            <div class="toast-header">
+                <strong class="me-auto">@toastTitle</strong>
+                <button type="button" class="btn-close" @onclick="HideToast"></button>
+            </div>
+            <div class="toast-body">
+                @toastMessage
+            </div>
+        </div>
+    </div>
+}
+
+@code {
+    private List<StudentModel> allStudents = new();
+    private List<StudentModel> students = new();
+    private StudentModel? currentStudent = null;  // nullable
+    private StudentModel? studentToDelete;
+
+    private string? searchTerm;
+    private bool showModal = false;
+    private bool showDeleteModal = false;
+    private bool showToast = false;
+
+    private string modalTitle = "Add Student";
+    private string toastTitle = "";
+    private string toastMessage = "";
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadStudents();
+    }
+
+    private async Task LoadStudents()
+    {
+        allStudents = await studentService.GetAllAsync();
+        students = allStudents.ToList();
+    }
+
+    private async Task RefreshData()
+    {
+        await LoadStudents();
+        ShowToast("Refreshed", "Data refreshed successfully!");
+    }
+
+    private void OnSearch(ChangeEventArgs e)
+    {
+        searchTerm = e.Value?.ToString();
+
+        if (string.IsNullOrWhiteSpace(searchTerm))
+        {
+            students = allStudents.ToList();
+        }
+        else
+        {
+            students = allStudents
+                .Where(s => s.Name.Contains(searchTerm, StringComparison.OrdinalIgnoreCase)
+                         || s.Description.Contains(searchTerm, StringComparison.OrdinalIgnoreCase))
+                .ToList();
+        }
+
+        StateHasChanged();
+    }
+
+    private void ShowAddModal()
+    {
+        currentStudent = new StudentModel();
+        modalTitle = "Add Student";
+        showModal = true;
+    }
+
+    private async Task EditStudent(int id)
+    {
+        currentStudent = await studentService.GetByIdAsync(id);
+        if (currentStudent != null)
+        {
+            modalTitle = "Edit Student";
+            showModal = true;
+            StateHasChanged();
+        }
+    }
+
+    private void ShowDeleteModal(StudentModel std)
+    {
+        studentToDelete = std;
+        showDeleteModal = true;
+    }
+
+    private async Task ConfirmDelete()
+    {
+        if (studentToDelete != null)
+        {
+            showDeleteModal = false;
+
+            await studentService.DeleteAsync(studentToDelete.Id);
+            await LoadStudents();
+
+            ShowToast("Deleted", $"{studentToDelete.Name} has been removed.");
+
+            studentToDelete = null;
+        }
+    }
+
+    private void CloseDeleteModal()
+    {
+        showDeleteModal = false;
+        studentToDelete = null;
+    }
+
+    private async Task SaveStudent()
+    {
+        if (currentStudent == null)
+            return;
+
+        if (currentStudent.Id == 0)
+        {
+            await studentService.AddAsync(currentStudent);
+            ShowToast("Added", $"{currentStudent.Name} has been added.");
+        }
+        else
+        {
+            await studentService.UpdateAsync(currentStudent);
+            ShowToast("Updated", $"{currentStudent.Name} has been updated.");
+        }
+
+        await LoadStudents();
+        CloseModal();
+    }
+
+    private void CloseModal()
+    {
+        showModal = false;
+        currentStudent = null;
+    }
+
+    private void ShowToast(string title, string message)
+    {
+        toastTitle = title;
+        toastMessage = message;
+        showToast = true;
+
+        _ = Task.Delay(3000).ContinueWith(_ =>
+        {
+            showToast = false;
+            InvokeAsync(StateHasChanged);
+        });
+    }
+
+    private void HideToast()
+    {
+        showToast = false;
+    }
+}
